@@ -31,6 +31,12 @@ export type RequestKind = typeof REQUEST_KINDS[number]['kind'];
 export type SentRequest = { id: number; kind: RequestKind | null; text: string; at: number; acknowledged: boolean };
 export type DragToken = { epoch: number; aux: number; channel: number; parameter: Parameter; members?: number[]; balance?: GroupBalance };
 export type ValueCache = Record<string, Record<number, number>>;
+/** The protocol this app speaks. Servers from before 2.0 don't support it. */
+export const PROTOCOL_VERSION = 2;
+/** The WebSocket address for a server's HTTP address. */
+export function socketUrl(url: string) {
+  return url.replace(/^http/, 'ws') + (url.includes('?') ? '&' : url.endsWith('/') ? '?' : '/?') + 'protocol=' + PROTOCOL_VERSION;
+}
 export class MixerClient {
   private groups: Record<string, ChannelGroup[]> = {};
   private globalGroups: ChannelGroup[] = [];
@@ -91,7 +97,7 @@ export class MixerClient {
     const applied: Record<number, number> = {};
     for (const c of entries) {
       const value = levels[c.channel];
-      if (!this.send({ address: this.address(c.channel, aux, 'level'), args: [value] })) break;
+      if (!this.sendValue(c.channel, aux, 'level', value)) break;
       applied[c.channel] = value; this.remember(c.channel, value, 'level');
     }
     this.liveLevels = { ...this.liveLevels, ...applied };
@@ -121,7 +127,7 @@ export class MixerClient {
     if (!this.canMute(channel)) return false;
     const aux = this.state.aux!, next = { ...this.state.muted };
     for (const id of channel < 0 ? this.members(channel)! : [channel]) {
-      if (!this.send({ address: this.address(id, aux, 'on'), args: [muted ? 0 : 1] })) return false;
+      if (!this.sendValue(id, aux, 'on', !muted)) return false;
       next[id] = muted;
     }
     this.emit({ muted: next });
@@ -259,7 +265,7 @@ export class MixerClient {
     if (!this.url) return;
     this.liveLevels = {}; this.levelGeneration++;
     this.emit({ peers: [], status: 'connecting', values: {}, muted: {} });
-    const socket = this.socketFactory(this.url.replace(/^http/, 'ws'));
+    const socket = this.socketFactory(socketUrl(this.url));
     this.socket = socket;
     this.timeout = setTimeout(() => { if (this.socket === socket && this.state.status !== 'connected') this.lost(socket); }, 10000);
     socket.onopen = () => {
@@ -306,7 +312,7 @@ export class MixerClient {
     const values = { ...this.state.values };
     let success = true;
     for (const channel of config.channels) {
-      if (!this.send({ address: this.address(channel.channel, aux, 'level'), args: [-150] })) { success = false; break; }
+      if (!this.sendValue(channel.channel, aux, 'level', -150)) { success = false; break; }
       this.remember(channel.channel, -150, 'level');
       if (this.state.parameter === 'level') values[channel.channel] = -150;
     }
@@ -337,9 +343,9 @@ export class MixerClient {
         if (generation !== this.queryGeneration || this.socket?.readyState !== 1) return;
         const channel = missing[index++];
         if (channel) {
-          this.send({ address: this.address(channel.channel) + '/?', args: [] });
-          if (this.state.parameter !== 'level') this.send({ address: this.address(channel.channel, this.state.aux, 'level') + '/?', args: [] });
-          if (this.state.muted[channel.channel] === undefined) this.send({ address: this.address(channel.channel, this.state.aux, 'on') + '/?', args: [] });
+          this.requestValue(channel.channel, this.state.aux!, this.state.parameter);
+          if (this.state.parameter !== 'level') this.requestValue(channel.channel, this.state.aux!, 'level');
+          if (this.state.muted[channel.channel] === undefined) this.requestValue(channel.channel, this.state.aux!, 'on');
           this.query = setTimeout(next, 12);
         } else if (attempt < 3 && this.state.config?.channels.some(c => this.state.values[c.channel] === undefined || this.liveLevels[c.channel] === undefined)) {
           this.query = setTimeout(() => query(attempt + 1), 1000);
@@ -349,8 +355,13 @@ export class MixerClient {
     };
     query(0);
   }
-  private address(channel: number, aux = this.state.aux, parameter: Parameter | 'on' = this.state.parameter) {
-    return '/Input_Channels/' + channel + '/Aux_Send/' + aux + '/send_' + parameter;
+  // The server's sends use dB for levels, -1 (left) to 1 (right) for pan and
+  // true when a send is on. Pan positions here run from 0 to 1.
+  private sendValue(channel: number, aux: number, parameter: Parameter | 'on', value: number | boolean) {
+    return this.send({ set: { channel, mix: aux, parameter, value: parameter === 'pan' ? (value as number) * 2 - 1 : value } });
+  }
+  private requestValue(channel: number, aux: number, parameter: Parameter | 'on') {
+    return this.send({ get: { channel, mix: aux, parameter } });
   }
   beginDrag(channel: number): DragToken | null {
     if (!this.canDrag(channel)) return null;
@@ -391,7 +402,7 @@ export class MixerClient {
     const levels = token.balance ? groupLevels(token.balance, entry.value) : { [token.channel]: entry.value };
     const applied: Record<number, number> = {};
     for (const [id, value] of Object.entries(levels)) {
-      if (!this.send({ address: this.address(Number(id), token.aux, token.parameter), args: [value] })) return;
+      if (!this.sendValue(Number(id), token.aux, token.parameter, value)) return;
       this.remember(Number(id), value); applied[Number(id)] = value;
     }
     if (token.balance && token.members) {
@@ -451,37 +462,34 @@ export class MixerClient {
       this.emit({ peers: [], config, status: 'connected', aux, values: {}, muted: {} }); this.refresh();
       return;
     }
-    if (!Array.isArray(message.args) || typeof message.address !== 'string') return;
-    if (message.address === '/MixReload') { this.refresh(); return; }
+    if (message.mixReload) { this.refresh(); return; }
     const config = this.state.config;
-    if (message.address === '/SnapshotName' && config) {
-      this.emit({ config: { ...config, snapshot: String(message.args[0] || '') } }); return;
+    if (message.scene && config) {
+      this.emit({ config: { ...config, snapshot: String(message.scene.name || '') } }); return;
     }
-    const on = /^\/Input_Channels\/(\d+)\/Aux_Send\/(\d+)\/send_on$/.exec(message.address);
-    if (on) {
-      const channel = Number(on[1]), value = message.args[0];
-      if (Number(on[2]) !== this.state.aux || !config?.channels.some(c => c.channel === channel) || !(value === 0 || value === 1 || typeof value === 'boolean')) return;
-      const muted = !value;
-      if (this.state.muted[channel] !== muted) this.emit({ muted: { ...this.state.muted, [channel]: muted } });
-      return;
-    }
-    const match = /^\/Input_Channels\/(\d+)\/Aux_Send\/(\d+)\/send_(level|pan)$/.exec(message.address);
-    if (match) {
-      const value = message.args[0], channel = Number(match[1]);
-      if (Number(match[2]) !== this.state.aux || (match[3] !== this.state.parameter && match[3] !== 'level') ||
-        !config?.channels.some(c => c.channel === channel) || !Number.isFinite(value) ||
-        (match[3] === 'level' ? value < -150 || value > 10 : value < 0 || value > 1)) return;
+    const send = message.send;
+    if (send && typeof send === 'object') {
+      const { channel, mix, parameter, value } = send;
+      if (mix !== this.state.aux || !config?.channels.some(c => c.channel === channel)) return;
+      if (parameter === 'on') {
+        if (typeof value !== 'boolean') return;
+        if (this.state.muted[channel] !== !value) this.emit({ muted: { ...this.state.muted, [channel]: !value } });
+        return;
+      }
+      if ((parameter !== 'level' && parameter !== 'pan') || (parameter !== this.state.parameter && parameter !== 'level') || !Number.isFinite(value) ||
+        (parameter === 'level' ? value < -150 || value > 10 : value < -1 || value > 1)) return;
       if (this.activeDrags.has(channel) || this.pending.has(channel)) return;
-      if (match[3] === 'level') this.liveLevels = { ...this.liveLevels, [channel]: value };
-      this.remember(channel, value, match[3] as Parameter);
-      if (match[3] !== this.state.parameter) { this.emit({}); return; }
-      this.emit({ values: { ...this.state.values, [channel]: value } });
+      // Levels are kept in dB and pans as positions from 0 to 1.
+      const local = parameter === 'pan' ? (value + 1) / 2 : value;
+      if (parameter === 'level') this.liveLevels = { ...this.liveLevels, [channel]: value };
+      this.remember(channel, local, parameter);
+      if (parameter !== this.state.parameter) { this.emit({}); return; }
+      this.emit({ values: { ...this.state.values, [channel]: local } });
       return;
     }
-    const channelName = /^\/Input_Channels\/(\d+)\/Channel_Input\/name$/.exec(message.address);
-    const auxName = /^\/Aux_Outputs\/(\d+)\/Buss_Trim\/name$/.exec(message.address);
-    if (config && channelName) this.emit({ config: { ...config, channels: config.channels.map(c => c.channel === Number(channelName[1]) ? { ...c, label: String(message.args[0] || 'Channel ' + c.channel) } : c) } });
-    if (config && auxName) this.emit({ config: { ...config, aux: config.aux.map(a => a.channel === Number(auxName[1]) ? { ...a, label: String(message.args[0] || 'Mix ' + a.channel) } : a) } });
+    const channelName = message.channelName, mixName = message.mixName;
+    if (config && channelName && typeof channelName === 'object') this.emit({ config: { ...config, channels: config.channels.map(c => c.channel === channelName.channel ? { ...c, label: String(channelName.name || 'Channel ' + c.channel) } : c) } });
+    if (config && mixName && typeof mixName === 'object') this.emit({ config: { ...config, aux: config.aux.map(a => a.channel === mixName.mix ? { ...a, label: String(mixName.name || 'Mix ' + a.channel) } : a) } });
   }
   position(channel: number) {
     const value = this.displayValue(channel);

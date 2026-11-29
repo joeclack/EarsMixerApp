@@ -8,7 +8,9 @@ import { mixerRows, mixerSections, moveGroupMembers } from '../src/mixer/groups'
 
 const config = { channels: [{ channel: 1, label: 'Guitar L' }, { channel: 2, label: 'Guitar R' }, { channel: 3, label: 'Vocal' }],
   aux: [{ channel: 1, label: 'Drums' }, { channel: 2, label: 'Vocals' }] };
-const address = (id: number, aux = 1) => `/Input_Channels/${id}/Aux_Send/${aux}/send_level`;
+// A level from the server, and a short name for a write: channel/mix/parameter.
+const levelMessage = (id: number, value: number, aux = 1) => ({ send: { channel: id, mix: aux, parameter: 'level', value } });
+const target = (message: any) => message.set.channel + '/' + message.set.mix + '/' + message.set.parameter;
 function setup(t: any) {
   const messages: any[] = [];
   const socket: Socket = { readyState: 1, send: raw => messages.push(JSON.parse(raw)), close() {}, onopen: null, onclose: null, onerror: null, onmessage: null };
@@ -19,8 +21,8 @@ function setup(t: any) {
   client.connect('http://mixer/'); socket.onopen?.();
   const receive = (value: unknown) => socket.onmessage?.({ data: JSON.stringify(value) });
   receive({ config });
-  const level = (id: number, value: number, aux = 1) => receive({ address: address(id, aux), args: [value] });
-  const writes = () => messages.filter(m => m.address && !m.address.endsWith('/?'));
+  const level = (id: number, value: number, aux = 1) => receive(levelMessage(id, value, aux));
+  const writes = () => messages.filter(m => m.set);
   const move = (db: number) => { const token = client.beginDrag(-1); assert(token); client.drag(token, dbToPosition(db)); client.flush(token); client.cancelDrag(token); };
   t.after(() => client.disconnect());
   return { client, level, writes, move, receive, socket };
@@ -32,7 +34,7 @@ test('group drag preserves dB offsets, reaches all-off, restores balance and fol
   level(1, 0); level(2, -5);
   assert.equal(writes().length, 0);
   move(-10); near(client.state.values[1], -10); near(client.state.values[2], -15);
-  assert.deepEqual(writes().slice(-2).map(m => m.address), [address(1), address(2)]);
+  assert.deepEqual(writes().slice(-2).map(target), ['1/1/level', '2/1/level']);
   move(-147); near(client.state.values[1], -147); assert.equal(client.state.values[2], -150);
   move(-150); assert.equal(client.state.values[1], -150); assert.equal(client.state.values[2], -150);
   move(3); near(client.state.values[1], 3); near(client.state.values[2], -2);
@@ -52,7 +54,7 @@ test('group controls wait for every fresh member, ignore other AUX data and neve
   assert.equal(client.displayValue(-1), 0); assert.equal(client.beginDrag(-1), null);
   level(1, 0); level(2, -5, 2); assert.equal(client.beginDrag(-1), null);
   level(2, -5); move(-10);
-  assert(writes().every(m => !m.address.includes('/-')));
+  assert(writes().every(m => m.set.channel > 0));
 });
 for (const change of ['aux', 'pan', 'refresh', 'background', 'ungroup'] as const) {
   test('group pending writes are cancelled on ' + change, async t => {
@@ -108,7 +110,7 @@ test('group creation and removal never write audio; membership persists per serv
   await next.connect('one'); sockets.at(-1)!.onmessage?.({ data: JSON.stringify({ config }) });
   next.removeGroup(group.id); assert.deepEqual(next.state.preferences.groupsByAux['1'], []);
   next.disconnect(false);
-  assert.equal(writes.filter(m => m.address && !m.address.endsWith('/?')).length, 0);
+  assert.equal(writes.filter(m => m.set).length, 0);
 });
 
 test('expanded groups own their member strips in one section, including pan and nonadjacent channel order', () => {
@@ -167,7 +169,7 @@ function groupSession(t: any, data = new Map<string, string>()) {
   const connect = async () => { await session.connect('one'); sockets.at(-1)!.onopen?.(); receive({ config: largeConfig }); if (session.mixer.state.aux === null) session.preferences({ selectedAux: 1 }); };
   t.after(() => session.disconnect(false));
   return { session, connect, receive, data, largeConfig, scope: { server: 'http://one/', aux: 1 },
-    writes: () => writes.filter(message => message.address && !message.address.endsWith('/?')) };
+    writes: () => writes.filter(message => message.set) };
 }
 
 test('group editor creates, renames, reorders, changes membership and bulk deletes atomically without writing audio', async t => {
@@ -225,7 +227,7 @@ test('upgraded group names, IDs, member order and remembered offsets survive per
     ['earsmixer.native.group-balances:http://one/', JSON.stringify({ '1:1,2': { offsets: { 1: 0, 2: -5 }, expected: { 1: -150, 2: -150 } } })],
   ]);
   const first = groupSession(t, data);
-  await first.connect(); first.receive({ address: address(1), args: [-150] }); first.receive({ address: address(2), args: [-150] });
+  await first.connect(); first.receive(levelMessage(1, -150)); first.receive(levelMessage(2, -150));
   assert.equal(first.session.saveGroup(1, 'Guitars', [2, 1], first.scope), 1);
   assert.equal(first.writes().length, 0);
   const token = first.session.mixer.beginDrag(-1)!; assert(token);
@@ -243,7 +245,7 @@ test('bulk deleting groups cancels active and queued group gestures', async t =>
   await connect();
   const first = session.saveGroup(null, '', [1, 2], scope)!;
   const second = session.saveGroup(null, '', [3, 4], scope)!;
-  for (const id of [1, 2, 3, 4]) receive({ address: address(id), args: [-5] });
+  for (const id of [1, 2, 3, 4]) receive(levelMessage(id, -5));
   const token = session.mixer.beginDrag(-first)!; assert(token);
   session.mixer.drag(token, 0.8);
   assert.equal(session.deleteGroups([first, second], scope), true);
@@ -291,8 +293,8 @@ test('groups for all AUXes remember different level balances for each AUX, inclu
   move(0); near(client.state.values[1], 0); near(client.state.values[2], -10);
   client.selectAux(1); level(1, -150); level(2, -150); move(0);
   near(client.state.values[1], 0); near(client.state.values[2], -5);
-  assert(writes().every(message => !message.address.includes('/-')));
-  assert.deepEqual(writes().slice(-2).map(message => message.address).sort(), [address(1), address(2)]);
+  assert(writes().every(message => message.set.channel > 0));
+  assert.deepEqual(writes().slice(-2).map(target).sort(), ['1/1/level', '2/1/level']);
 });
 
 test('groups for all mixes persist only on this device profile for the chosen server and delete from every AUX', async t => {

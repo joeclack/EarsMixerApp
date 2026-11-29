@@ -2,7 +2,7 @@ import { readLevelStates, stateKey, type SavedLevelState } from './recentStates'
 import { normalizeMixerAddress, probeMixerInfo, readSavedMixers, rememberMixer, type SavedMixer } from '../connection';
 import { requestTemplates, templatePreferences, type MixerTemplate } from './templates';
 import { DEMO_URL, createDemoSocket, demoTemplates, demoTemplate } from './demo';
-import { MixerClient, type Socket } from './client';
+import { MixerClient, socketUrl, type Socket } from './client';
 import { emptyPreferences, readPreferences, type GroupScope, type Preferences, parseConfig, hiddenChannels, groupsForAux } from './model';
 import { contiguousGroupOrder, layoutChannelOrder, layoutItems, replaceLayoutGroup } from './layout';
 import { moveGroupMembers } from './groups';
@@ -111,7 +111,7 @@ export class MixerSession {
     }
   }
   constructor(private storage: Storage, factory: (url: string) => Socket, private fetcher: typeof fetch = fetch) {
-    this.mixer = new MixerClient(url => url === DEMO_URL.replace(/^http/, 'ws') ? createDemoSocket() : factory(url));
+    this.mixer = new MixerClient(url => url === socketUrl(DEMO_URL) ? createDemoSocket() : factory(url));
     this.mixer.onLevelEdit((aux, levels) => this.saveLevelState(aux, levels));
     this.mixer.onAccessDenied(revoked => this.accessDenied(revoked));
     let previous: unknown = null;

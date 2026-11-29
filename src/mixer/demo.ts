@@ -39,7 +39,7 @@ export function demoTemplate(id: string) {
 export function createDemoSocket(): Socket {
   let closed = false;
   let requestId = 0;
-  const values = new Map<string, number>();
+  const values = new Map<string, number | boolean>();
   const deliver = (message: object) => queueMicrotask(() => { if (!closed) socket.onmessage?.({ data: JSON.stringify(message) }); });
   const socket: Socket = {
     readyState: 0, onopen: null, onclose: null, onerror: null, onmessage: null,
@@ -54,19 +54,23 @@ export function createDemoSocket(): Socket {
         setTimeout(() => deliver({ requestAcknowledged: { id } }), 3000);
         return;
       }
-      const match = /^\/Input_Channels\/(\d+)\/Aux_Send\/(\d+)\/send_(level|pan|on)(\/\?)?$/.exec(message.address || '');
-      if (!match || +match[1] < 1 || +match[1] > CHANNEL_COUNT || +match[2] < 1 || +match[2] > 4) return;
-      const address = message.address.replace(/\/\?$/, '');
-      if (!match[4] && Number.isFinite(message.args?.[0])) values.set(address, message.args[0]);
-      const value = values.get(address) ?? (match[3] === 'pan' ? 0.5 : match[3] === 'on' ? 1 : -28 + ((+match[1] * 7 + +match[2] * 3) % 25));
-      deliver({ address, args: [value] });
+      // Sends use dB for levels, -1..1 for pan and true when on, like the server.
+      const body = message.get ?? message.set;
+      const { channel, mix, parameter } = body && typeof body === 'object' ? body : {} as Record<string, unknown>;
+      if (!Number.isInteger(channel) || !Number.isInteger(mix) || channel < 1 || channel > CHANNEL_COUNT || mix < 1 || mix > 4 ||
+        (parameter !== 'level' && parameter !== 'pan' && parameter !== 'on')) return;
+      const key = channel + '/' + mix + '/' + parameter;
+      if (message.set && (parameter === 'on' ? typeof body.value === 'boolean' : Number.isFinite(body.value))) values.set(key, body.value);
+      const value = values.get(key) ?? (parameter === 'pan' ? 0 : parameter === 'on' ? true : -28 + ((channel * 7 + mix * 3) % 25));
+      deliver({ send: { channel, mix, parameter, value } });
     },
   };
   setTimeout(() => {
     if (closed) return;
     socket.readyState = 1; socket.onopen?.();
     deliver({ config: { channels: channels.map(({ label, colour }, index) => ({ channel: index + 1, label, order: index + 1, ...(colour && { colour }) })),
-      aux: ['Drums', 'Vocals', 'Guitar', 'Keys'].map((label, index) => ({ channel: index + 1, label, colour: '#48D8C4', stereo: true })), snapshot: 'Demo' } });
+      aux: ['Drums', 'Vocals', 'Guitar', 'Keys'].map((label, index) => ({ channel: index + 1, label, colour: '#48D8C4', stereo: true })), snapshot: 'Demo',
+      desk: { type: 'demo', label: 'Demo desk', mixLabel: 'AUX', capabilities: { pan: true, mute: true } } } });
   }, 0);
   return socket;
 }
