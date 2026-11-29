@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { MixerClient, type Socket } from '../src/mixer/client';
-import { dbToPosition, positionToDb, readPreferences, parseConfig, emptyPreferences } from '../src/mixer/model';
+import { dbToPosition, positionToDb, readPreferences, parseConfig, parseServerConfig, emptyPreferences } from '../src/mixer/model';
 
 class FakeSocket implements Socket {
   readyState = 1; messages: any[] = [];
@@ -14,7 +14,7 @@ class FakeSocket implements Socket {
 }
 const config = {
   channels: [{ channel: 1, label: 'Voice', enabled: true }, { channel: 2, label: 'Keys', enabled: true }, { channel: 3, enabled: false }],
-  aux: [{ channel: 1, label: 'Vocal IEM' }, { channel: 2, label: 'Keys IEM' }], snapshot: 'Soundcheck',
+  mixes: [{ mix: 1, label: 'Vocal IEM' }, { mix: 2, label: 'Keys IEM' }], scene: 'Soundcheck',
 };
 // Whether a message asks for this send's value.
 const isGet = (m: any, channel = 1, aux = 1, parameter = 'level') => m.get?.channel === channel && m.get.mix === aux && m.get.parameter === parameter;
@@ -32,7 +32,10 @@ function setup(t: any) {
   return { client, socket, level, writes, sockets };
 }
 test('native configuration filters disabled channels and layout validation drops audio state', () => {
-  assert.equal(parseConfig(config)?.channels.length, 2);
+  assert.equal(parseServerConfig(config)?.channels.length, 2);
+  assert.equal(parseServerConfig(config)?.snapshot, 'Soundcheck');
+  // A config in the pre-2.0 shape isn't a 2.0 server's.
+  assert.equal(parseServerConfig({ channels: config.channels, aux: [{ channel: 1, label: 'Old' }] }), null);
   assert.equal(parseConfig(null), null);
   assert.equal(readPreferences({ ...emptyPreferences(), channelOrder: [-1] }), null);
   assert.deepEqual(readPreferences({ ...emptyPreferences(), levels: [10], pan: [0] }), emptyPreferences());
@@ -47,14 +50,14 @@ test('with no AUX chosen the mixer stays on No AUX, reads nothing and tells the 
   assert.equal(client.state.status, 'connected');
   assert.equal(client.state.aux, null);
   assert.equal(socket.messages.some(m => m.get || m.set), false);
-  assert.deepEqual(socket.messages.filter(m => 'selectedAux' in m), [{ selectedAux: null }]);
+  assert.deepEqual(socket.messages.filter(m => 'selectedMix' in m), [{ selectedMix: null }]);
   assert.equal(client.beginDrag(1), null);
   client.selectAux(2);
   assert.equal(client.state.aux, 2);
-  assert.deepEqual(socket.messages.filter(m => 'selectedAux' in m).at(-1), { selectedAux: 2 });
+  assert.deepEqual(socket.messages.filter(m => 'selectedMix' in m).at(-1), { selectedMix: 2 });
   client.selectAux(null);
   assert.equal(client.state.aux, null);
-  assert.deepEqual(socket.messages.filter(m => 'selectedAux' in m).at(-1), { selectedAux: null });
+  assert.deepEqual(socket.messages.filter(m => 'selectedMix' in m).at(-1), { selectedMix: null });
   // A saved AUX the server no longer offers also leaves the mixer on No AUX.
   client.selectAux(9);
   assert.equal(client.state.aux, null);
@@ -193,22 +196,22 @@ test('set all levels off writes minus infinity for every channel in the current 
 test('AUX presence accepts only current peers, updates names and clears on switches and disconnect', t => {
   const { client, socket, writes } = setup(t);
   const peers = () => client.state.peers;
-  socket.receive({ presence: { aux: 2, peers: [{ id: '2', nickname: 'Wrong AUX' }] } });
+  socket.receive({ presence: { mix: 2, peers: [{ id: '2', nickname: 'Wrong AUX' }] } });
   assert.deepEqual(peers(), []);
-  socket.receive({ presence: { aux: 1, peers: [{ id: '2', nickname: '  Drummer  ' }, { id: '3', nickname: null },
+  socket.receive({ presence: { mix: 1, peers: [{ id: '2', nickname: '  Drummer  ' }, { id: '3', nickname: null },
     { id: '2', nickname: 'Duplicate' }, { id: 'bad', nickname: 'Bad ID' }, { id: '4', nickname: {} }] } });
   assert.deepEqual(peers(), [{ id: '2', nickname: 'Drummer' }, { id: '3', nickname: null }]);
-  socket.receive({ presence: { aux: 1, peers: [{ id: '2', nickname: 'Joe' }] } });
+  socket.receive({ presence: { mix: 1, peers: [{ id: '2', nickname: 'Joe' }] } });
   assert.equal(peers()[0].nickname, 'Joe');
   client.selectAux(2);
   assert.deepEqual(peers(), []);
-  socket.receive({ presence: { aux: 1, peers: [{ id: '2', nickname: 'Late old message' }] } });
+  socket.receive({ presence: { mix: 1, peers: [{ id: '2', nickname: 'Late old message' }] } });
   assert.deepEqual(peers(), []);
-  socket.receive({ presence: { aux: 2, peers: [{ id: '3', nickname: 'Singer' }] } });
+  socket.receive({ presence: { mix: 2, peers: [{ id: '3', nickname: 'Singer' }] } });
   assert.equal(peers()[0].nickname, 'Singer');
-  socket.receive({ presence: { aux: 2, peers: [] } });
+  socket.receive({ presence: { mix: 2, peers: [] } });
   assert.deepEqual(peers(), []);
-  socket.receive({ presence: { aux: 2, peers: [{ id: '3', nickname: 'Singer' }] } });
+  socket.receive({ presence: { mix: 2, peers: [{ id: '3', nickname: 'Singer' }] } });
   client.disconnect(true);
   assert.deepEqual(peers(), []);
   assert.equal(writes().length, 0);

@@ -1,4 +1,4 @@
-import { clamp, dbToPosition, parseConfig, type ChannelGroup, type MixerConfig, type Parameter } from './model';
+import { clamp, dbToPosition, parseServerConfig, type ChannelGroup, type MixerConfig, type Parameter } from './model';
 import { dragLevel } from './faderPrecision';
 import { captureBalance, groupKey, groupLevels, type GroupBalance } from './groups';
 import { RECENT_CHANGE_MINUTES, type MixInUse } from './mixInUse';
@@ -333,8 +333,8 @@ export class MixerClient {
     this.emit({ values: {} });
     if (!this.state.config || this.socket?.readyState !== 1) return;
     // With no AUX chosen, tell the server so it stops listing this phone on its last mix.
-    if (!this.state.aux) { this.send({ selectedAux: null }); return; }
-    this.send({ selectedAux: this.state.aux });
+    if (!this.state.aux) { this.send({ selectedMix: null }); return; }
+    this.send({ selectedMix: this.state.aux });
     const generation = ++this.queryGeneration;
     const query = (attempt: number) => {
       const missing = this.state.config?.channels.filter(c => this.state.values[c.channel] === undefined || this.liveLevels[c.channel] === undefined) || [];
@@ -430,7 +430,7 @@ export class MixerClient {
     }
     if (message.requestSent || message.requestAcknowledged || message.requestRejected) { this.receiveRequest(message); return; }
     if (message.presence) {
-      const { aux, peers } = message.presence;
+      const { mix: aux, peers } = message.presence;
       if (aux !== this.state.aux || this.state.status !== 'connected' || !Array.isArray(peers)) return;
       const seen = new Set<string>();
       const valid: AuxPeer[] = [];
@@ -452,7 +452,7 @@ export class MixerClient {
       return;
     }
     if (message.config) {
-      const config = parseConfig(message.config);
+      const config = parseServerConfig(message.config);
       if (!config) return;
       if (this.timeout) clearTimeout(this.timeout);
       this.attempt = 0;

@@ -4,7 +4,7 @@ import { MixerSession } from '../src/mixer/session';
 import type { Socket } from '../src/mixer/client';
 import { readLevelStates, stateKey } from '../src/mixer/recentStates';
 
-const config = { channels: [{ channel: 1, label: 'Kick', order: 1 }, { channel: 2, label: 'Snare', order: 2 }], aux: [{ channel: 1, label: 'Drums' }, { channel: 2, label: 'Vocals' }] };
+const config = { channels: [{ channel: 1, label: 'Kick', order: 1 }, { channel: 2, label: 'Snare', order: 2 }], mixes: [{ mix: 1, label: 'Drums' }, { mix: 2, label: 'Vocals' }] };
 function fixture(data = new Map<string, string>()) {
   const sent: any[] = [];
   const socket: Socket = { readyState: 1, onopen: null, onmessage: null, onerror: null, onclose: null, close() {}, send(raw) { sent.push(JSON.parse(raw)); } };

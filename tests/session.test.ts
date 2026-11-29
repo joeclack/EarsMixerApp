@@ -46,7 +46,7 @@ test('app switcher retains connection; background and relaunch retain channels w
     (async (url: string) => Response.json({ url, qr: 'data:image/png;base64,AAA' })) as typeof fetch);
   const session = make(); await session.connect('mixer.local');
   sockets[0].onopen?.();
-  sockets[0].onmessage?.({ data: JSON.stringify({ config: { channels: [{ channel: 1, label: 'Kick', order: 1 }], aux: [{ channel: 2, label: 'Drums', colour: '#007AFF', stereo: false }], snapshot: 'Live' } }) });
+  sockets[0].onmessage?.({ data: JSON.stringify({ config: { channels: [{ channel: 1, label: 'Kick', order: 1 }], mixes: [{ mix: 2, label: 'Drums', colour: '#007AFF', stereo: false }], snapshot: 'Live' } }) });
   session.preferences({ selectedAux: 2 });
   sockets[0].onmessage?.({ data: JSON.stringify({ send: { channel: 1, mix: 2, parameter: 'level', value: -10 } }) });
   session.setLifecycle('inactive');
@@ -73,7 +73,7 @@ test('app switcher retains connection; background and relaunch retain channels w
   assert.equal(restored.mixer.displayValue(1), -10);
   const socket = sockets.at(-1)!;
   socket.onopen?.();
-  socket.onmessage?.({ data: JSON.stringify({ config: { channels: [{ channel: 1, label: 'Kick', order: 1 }], aux: [{ channel: 2, label: 'Drums', colour: '#007AFF', stereo: false }], snapshot: 'Live' } }) });
+  socket.onmessage?.({ data: JSON.stringify({ config: { channels: [{ channel: 1, label: 'Kick', order: 1 }], mixes: [{ mix: 2, label: 'Drums', colour: '#007AFF', stereo: false }], snapshot: 'Live' } }) });
   assert.equal(restored.mixer.beginDrag(1), null);
   socket.onmessage?.({ data: JSON.stringify({ send: { channel: 1, mix: 2, parameter: 'level', value: -5 } }) });
   assert.equal(restored.mixer.displayValue(1), -5);
@@ -92,7 +92,7 @@ test('device reset removes local profiles and caches without writing desk levels
   await session.completeSetup();
   session.setSettings({ nickname: 'Joe', appearance: 'dark' });
   await session.connect('mixer.local'); socket.onopen?.();
-  socket.onmessage?.({ data: JSON.stringify({ config: { channels: [{ channel: 1, label: 'Kick', order: 1 }], aux: [{ channel: 2, label: 'Drums' }] } }) });
+  socket.onmessage?.({ data: JSON.stringify({ config: { channels: [{ channel: 1, label: 'Kick', order: 1 }], mixes: [{ mix: 2, label: 'Drums' }] } }) });
   session.preferences({ selectedAux: 2 });
   socket.onmessage?.({ data: JSON.stringify({ send: { channel: 1, mix: 2, parameter: 'level', value: -10 } }) });
   session.preferences({ compact: true, channelOrder: [1], favouritesByAux: { '2': { channels: [1], enabled: true } } });

@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { MixerClient, type Socket } from '../src/mixer/client';
 import { MixerSession } from '../src/mixer/session';
-import { dbToPosition, emptyPreferences, readPreferences, parseConfig } from '../src/mixer/model';
+import { dbToPosition, emptyPreferences, readPreferences, parseServerConfig } from '../src/mixer/model';
 import { mixerRows, mixerSections, moveGroupMembers } from '../src/mixer/groups';
 
 const config = { channels: [{ channel: 1, label: 'Guitar L' }, { channel: 2, label: 'Guitar R' }, { channel: 3, label: 'Vocal' }],
-  aux: [{ channel: 1, label: 'Drums' }, { channel: 2, label: 'Vocals' }] };
+  mixes: [{ mix: 1, label: 'Drums' }, { mix: 2, label: 'Vocals' }] };
 // A level from the server, and a short name for a write: channel/mix/parameter.
 const levelMessage = (id: number, value: number, aux = 1) => ({ send: { channel: id, mix: aux, parameter: 'level', value } });
 const target = (message: any) => message.set.channel + '/' + message.set.mix + '/' + message.set.parameter;
@@ -86,7 +86,7 @@ test('layout groups validate membership and render collapsed, expanded, pan and 
   const preferences = readPreferences({ ...emptyPreferences(), groupsByAux: { '1': [[1, 2]] } })!;
   assert(readPreferences(preferences));
   for (const groups of [[[1]], [[1, 1]], [[1, 2], [2, 3]], [[-1, 2]]]) assert.equal(readPreferences({ ...preferences, groupsByAux: { '1': groups } }), null);
-  const parsed = parseConfig(config)!;
+  const parsed = parseServerConfig(config)!;
   const collapsed = mixerRows(parsed, preferences, 1, []);
   assert.deepEqual(collapsed.map(c => c.channel), [-1, 3]); assert.equal(collapsed[0].label, 'Guitar L / Guitar R');
   assert.deepEqual(mixerRows(parsed, preferences, 1, [-1]).map(c => c.channel), [-1, 1, 2, 3]);
@@ -114,7 +114,7 @@ test('group creation and removal never write audio; membership persists per serv
 });
 
 test('expanded groups own their member strips in one section, including pan and nonadjacent channel order', () => {
-  const parsed = parseConfig(config)!;
+  const parsed = parseServerConfig(config)!;
   const preferences = readPreferences({ ...emptyPreferences(), groupsByAux: { '1': [[1, 3]] } })!;
   const closed = mixerSections(mixerRows(parsed, preferences, 1, []));
   assert.deepEqual(closed.map(section => section.header.channel), [-1, 2]);
@@ -137,7 +137,7 @@ test('legacy groups migrate without changing virtual IDs and named groups valida
   const group = { id: 100, name: '  Guitars  ', members: [2, 1] };
   const named = readPreferences({ ...emptyPreferences(), groupsByAux: { '1': [group] } })!;
   assert.equal(named.groupsByAux['1'][0].name, 'Guitars');
-  const rows = mixerRows(parseConfig(config), named, 1, [-100]);
+  const rows = mixerRows(parseServerConfig(config), named, 1, [-100]);
   assert.deepEqual(rows.map(row => row.channel), [-100, 2, 1, 3]);
   assert.equal(rows[0].label, 'Guitars');
   for (const groups of [
@@ -146,7 +146,7 @@ test('legacy groups migrate without changing virtual IDs and named groups valida
     [group, { id: 100, name: 'Other', members: [3, 4] }], [group, { id: 101, name: '', members: [2, 3] }],
   ]) assert.equal(readPreferences({ ...emptyPreferences(), groupsByAux: { '1': groups } }), null);
   const unnamed = readPreferences({ ...named, groupsByAux: { '1': [{ ...group, name: '   ' }] } })!;
-  assert.equal(mixerRows(parseConfig(config), unnamed, 1, [])[0].label, 'Guitar R / Guitar L');
+  assert.equal(mixerRows(parseServerConfig(config), unnamed, 1, [])[0].label, 'Guitar R / Guitar L');
 });
 
 test('member order follows native multi-row move semantics and keyboard arrows', () => {
@@ -268,15 +268,15 @@ test('groups for all AUXes prevent overlapping local groups, reveal selected hid
   assert.deepEqual(session.state.preferences.groupsByAux['1'], []);
   assert.deepEqual(session.state.preferences.hiddenByAux['1'], [6]);
   assert.deepEqual(session.state.preferences.hiddenByAux['2'], []);
-  for (const aux of [1, 2]) assert.equal(mixerRows(parseConfig(largeConfig), session.state.preferences, aux, [])[0].channel, -id);
+  for (const aux of [1, 2]) assert.equal(mixerRows(parseServerConfig(largeConfig), session.state.preferences, aux, [])[0].channel, -id);
   session.mixer.selectAux(2);
   assert.equal(session.saveGroup(id, 'Every mix', [2, 1], { ...scope, aux: 2 }), id);
   assert.equal(session.state.preferences.globalGroups[0].name, 'Every mix');
   assert.equal(session.saveGroup(null, 'Overlap', [1, 4], { ...scope, aux: 2 }, false), null);
   assert.equal(session.saveGroup(id, 'Only second mix', [2, 1], { ...scope, aux: 2 }, false), id);
   assert.deepEqual(session.state.preferences.globalGroups, []);
-  assert.equal(mixerRows(parseConfig(largeConfig), session.state.preferences, 1, []).some(row => row.channel === -id), false);
-  assert.equal(mixerRows(parseConfig(largeConfig), session.state.preferences, 2, [])[0].label, 'Only second mix');
+  assert.equal(mixerRows(parseServerConfig(largeConfig), session.state.preferences, 1, []).some(row => row.channel === -id), false);
+  assert.equal(mixerRows(parseServerConfig(largeConfig), session.state.preferences, 2, [])[0].label, 'Only second mix');
   assert.equal(writes().length, 0);
 });
 

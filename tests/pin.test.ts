@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { MixerSession } from '../src/mixer/session';
 import type { Socket } from '../src/mixer/client';
 
-const config = JSON.stringify({ config: { channels: [{ channel: 1, label: 'Kick' }], aux: [{ channel: 1, label: 'Drums IEM' }], snapshot: '' } });
+const config = JSON.stringify({ config: { channels: [{ channel: 1, label: 'Kick' }], mixes: [{ mix: 1, label: 'Drums IEM' }], scene: '' } });
 
 test('a mixer that requires a PIN prompts once, then recognises the device until access is revoked', async () => {
   const data = new Map<string, string>();

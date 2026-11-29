@@ -69,7 +69,7 @@ export function createDemoSocket(): Socket {
     if (closed) return;
     socket.readyState = 1; socket.onopen?.();
     deliver({ config: { channels: channels.map(({ label, colour }, index) => ({ channel: index + 1, label, order: index + 1, ...(colour && { colour }) })),
-      aux: ['Drums', 'Vocals', 'Guitar', 'Keys'].map((label, index) => ({ channel: index + 1, label, colour: '#48D8C4', stereo: true })), snapshot: 'Demo',
+      mixes: ['Drums', 'Vocals', 'Guitar', 'Keys'].map((label, index) => ({ mix: index + 1, label, colour: '#48D8C4', stereo: true })), scene: 'Demo',
       desk: { type: 'demo', label: 'Demo desk', mixLabel: 'AUX', capabilities: { pan: true, mute: true } } } });
   }, 0);
   return socket;
