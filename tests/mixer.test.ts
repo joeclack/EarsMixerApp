@@ -255,7 +255,7 @@ test('AUX and mode switches publish empty fresh values atomically rather than va
   observed.length = 0;
   client.setParameter('pan');
   assert.deepEqual(observed, []);
-  level(0.7, 1, 2, 'pan');
+  level(0.4, 1, 2, 'pan'); // Pan 0.4 is the 0.7 position.
   assert.deepEqual(observed, [0.7]);
   unsubscribe();
 });
