@@ -8,7 +8,7 @@ test('nickname, appearance and per-server layouts automatically persist without 
   const requests: string[] = [];
   const make = () => new MixerSession({ getItem: async key => data.get(key) || null, setItem: async (key, value) => { data.set(key, value); } },
     () => ({ readyState: 1, send() {}, close() {}, onopen: null, onclose: null, onmessage: null, onerror: null }) as Socket,
-    (async (url: string) => { requests.push(url); return Response.json({ url, qr: 'data:image/png;base64,AAA' }); }) as typeof fetch);
+    (async (url: string) => { requests.push(url); return Response.json({ url, qr: 'data:image/png;base64,AAA', protocol: 2 }); }) as typeof fetch);
   const first = make(); await first.hydrate();
   assert.equal(first.state.setupComplete, false);
   await first.completeSetup();
@@ -43,7 +43,7 @@ test('app switcher retains connection; background and relaunch retain channels w
   const sent: any[] = [];
   const make = () => new MixerSession({ getItem: async key => data.get(key) || null, setItem: async (key, value) => { data.set(key, value); } },
     () => { const socket: Socket = { readyState: 1, send: raw => sent.push(JSON.parse(raw)), close() {}, onopen: null, onclose: null, onmessage: null, onerror: null }; sockets.push(socket); return socket; },
-    (async (url: string) => Response.json({ url, qr: 'data:image/png;base64,AAA' })) as typeof fetch);
+    (async (url: string) => Response.json({ url, qr: 'data:image/png;base64,AAA', protocol: 2 })) as typeof fetch);
   const session = make(); await session.connect('mixer.local');
   sockets[0].onopen?.();
   sockets[0].onmessage?.({ data: JSON.stringify({ config: { channels: [{ channel: 1, label: 'Kick', order: 1 }], mixes: [{ mix: 2, label: 'Drums', colour: '#007AFF', stereo: false }], snapshot: 'Live' } }) });
@@ -88,7 +88,7 @@ test('device reset removes local profiles and caches without writing desk levels
   const socket: Socket = { readyState: 1, send: raw => sent.push(JSON.parse(raw)), close() {}, onopen: null, onclose: null, onmessage: null, onerror: null };
   const session = new MixerSession({ getItem: async key => data.get(key) || null, setItem: async (key, value) => { data.set(key, value); },
     getAllKeys: async () => [...data.keys()], multiRemove: async keys => { keys.forEach(key => data.delete(key)); } }, () => socket,
-    (async (url: string) => Response.json({ url, qr: 'data:image/png;base64,AAA' })) as typeof fetch);
+    (async (url: string) => Response.json({ url, qr: 'data:image/png;base64,AAA', protocol: 2 })) as typeof fetch);
   await session.completeSetup();
   session.setSettings({ nickname: 'Joe', appearance: 'dark' });
   await session.connect('mixer.local'); socket.onopen?.();
@@ -106,4 +106,12 @@ test('device reset removes local profiles and caches without writing desk levels
   assert.deepEqual(session.state.preferences.favouritesByAux, {});
   assert.equal(session.state.lastServer, null);
   assert(sent.every(message => !message.set));
+});
+
+test('a server from before 2.0 is refused with a message to update it', async () => {
+  const data = new Map<string, string>();
+  const session = new MixerSession({ getItem: async key => data.get(key) || null, setItem: async (key, value) => { data.set(key, value); } },
+    () => { throw Error('An old server must not be connected to'); },
+    (async (url: string) => Response.json({ url, qr: 'data:image/png;base64,AAA' })) as typeof fetch);
+  await assert.rejects(session.connect('old.local'), /update the EarsMixer server to version 2\.0/);
 });

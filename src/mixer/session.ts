@@ -2,7 +2,7 @@ import { readLevelStates, stateKey, type SavedLevelState } from './recentStates'
 import { normalizeMixerAddress, probeMixerInfo, readSavedMixers, rememberMixer, type SavedMixer } from '../connection';
 import { requestTemplates, templatePreferences, type MixerTemplate } from './templates';
 import { DEMO_URL, createDemoSocket, demoTemplates, demoTemplate } from './demo';
-import { MixerClient, socketUrl, type Socket } from './client';
+import { MixerClient, PROTOCOL_VERSION, socketUrl, type Socket } from './client';
 import { emptyPreferences, readPreferences, type GroupScope, type Preferences, parseConfig, hiddenChannels, groupsForAux } from './model';
 import { contiguousGroupOrder, layoutChannelOrder, layoutItems, replaceLayoutGroup } from './layout';
 import { moveGroupMembers } from './groups';
@@ -282,7 +282,9 @@ export class MixerSession {
     this.patch({ connecting: true, connectingTo: input, restorePrompt: null, message: '', pinPrompt: null });
     try {
       await this.loadLevelStates();
-      const { url: server, name } = input === DEMO_URL ? { url: DEMO_URL, name: '' } : await probeMixerInfo(input, { fetchImpl: this.fetcher, ...(probeTimeoutMs && { timeoutMs: probeTimeoutMs }) });
+      const { url: server, name, protocol } = input === DEMO_URL ? { url: DEMO_URL, name: '', protocol: PROTOCOL_VERSION } : await probeMixerInfo(input, { fetchImpl: this.fetcher, ...(probeTimeoutMs && { timeoutMs: probeTimeoutMs }) });
+      // A server from before 2.0 can't talk to this app.
+      if (protocol < PROTOCOL_VERSION) throw new Error('This mixer runs an older version of EarsMixer. Ask your engineer to update the EarsMixer server to version 2.0 or later.');
       this.persistValues();
       await this.queue;
       let raw: any = {};

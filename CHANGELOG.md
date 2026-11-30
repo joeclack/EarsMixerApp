@@ -1,8 +1,12 @@
 # Changelog
 
+## 2.0.0
+
+- The app works with any desk the EarsMixer server supports, not only DiGiCo: Behringer X32, X Air and WING, Midas M32 and MR, Allen & Heath SQ and Qu, Yamaha TF, DM3, CL and QL, and Soundcraft Ui. It uses the EarsMixer 2.0 connection protocol and needs an EarsMixer 2.0 server.
+- Connecting to an EarsMixer server older than 2.0 now says the server needs updating, instead of waiting on the mixer.
+
 ## 1.0.0 — First App Store release
 
-- The app uses the EarsMixer 2.0 connection protocol, which works with any supported desk, not only DiGiCo. It needs an EarsMixer 2.0 server; older servers don't accept it.
 - Android no longer plays the system click sound when you tap the app's buttons, tabs, menus and rows.
 - On Android, the Mixer's monitor mix, Level or Pan, and tools buttons sit on filled pills like the iPhone toolbar. Pan mode and locked faders tint their pill. The Level or Pan and tools menus grow out of their pill into a rounded panel, headed **Mode** and **Actions**, and shrink back into it when closed.
 - The connect sheet's **Auto** option is now called **Discovery**, and it searches for as long as the sheet is open. A spinner shows *Looking for mixers on your network…*, and after 10 seconds without a mixer it suggests checking the Wi-Fi or trying Manual. Saved mixers are checked again every five seconds, so mixers appear without a tap and the **Search again** link is gone. A **Try again** button appears only if the search fails. Opening the sheet at launch after the saved mixer doesn't answer no longer shows the raw connection error; a failed scanned code still says why it failed.

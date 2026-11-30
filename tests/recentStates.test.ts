@@ -9,7 +9,7 @@ function fixture(data = new Map<string, string>()) {
   const sent: any[] = [];
   const socket: Socket = { readyState: 1, onopen: null, onmessage: null, onerror: null, onclose: null, close() {}, send(raw) { sent.push(JSON.parse(raw)); } };
   const session = new MixerSession({ getItem: async key => data.get(key) || null, setItem: async (key, value) => { data.set(key, value); } }, () => socket,
-    (async (url: string) => Response.json({ url, qr: 'data:image/png;base64,AAA' })) as typeof fetch);
+    (async (url: string) => Response.json({ url, qr: 'data:image/png;base64,AAA', protocol: 2 })) as typeof fetch);
   const levels = (aux: number, a: number, b: number) => [a, b].forEach((value, i) => socket.onmessage?.({ data: JSON.stringify({ send: { channel: i + 1, mix: aux, parameter: 'level', value } }) }));
   // The app no longer picks the first AUX itself; with nothing saved, these tests mix on AUX 1.
   const open = () => { socket.onopen?.(); socket.onmessage?.({ data: JSON.stringify({ config }) }); if (session.mixer.state.aux === null) session.preferences({ selectedAux: 1 }); };

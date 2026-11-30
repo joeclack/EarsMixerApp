@@ -98,7 +98,7 @@ test('group creation and removal never write audio; membership persists per serv
   const data = new Map<string, string>(), writes: any[] = [], sockets: Socket[] = [];
   const make = () => new MixerSession({ getItem: async key => data.get(key) || null, setItem: async (key, value) => { data.set(key, value); } },
     () => { const socket: Socket = { readyState: 1, send: raw => writes.push(JSON.parse(raw)), close() {}, onopen: null, onclose: null, onmessage: null, onerror: null }; sockets.push(socket); return socket; },
-    (async () => Response.json({ url: 'http://one/', qr: 'data:image/png;base64,AAA' })) as typeof fetch);
+    (async () => Response.json({ url: 'http://one/', qr: 'data:image/png;base64,AAA', protocol: 2 })) as typeof fetch);
   const first = make(); await first.connect('one'); sockets.at(-1)!.onmessage?.({ data: JSON.stringify({ config }) }); first.preferences({ selectedAux: 1 });
   assert.equal(first.createGroup([1, 2]), true);
   const group = first.state.preferences.groupsByAux['1'][0]; assert.equal(first.createGroup([2, 3]), false);
@@ -162,7 +162,7 @@ function groupSession(t: any, data = new Map<string, string>()) {
   const writes: any[] = [], sockets: Socket[] = [];
   const session = new MixerSession({ getItem: async key => data.get(key) || null, setItem: async (key, value) => { data.set(key, value); } },
     () => { const socket: Socket = { readyState: 1, send: raw => writes.push(JSON.parse(raw)), close() {}, onopen: null, onclose: null, onmessage: null, onerror: null }; sockets.push(socket); return socket; },
-    (async () => Response.json({ url: 'http://one/', qr: 'data:image/png;base64,AAA' })) as typeof fetch);
+    (async () => Response.json({ url: 'http://one/', qr: 'data:image/png;base64,AAA', protocol: 2 })) as typeof fetch);
   const receive = (value: unknown) => sockets.at(-1)!.onmessage?.({ data: JSON.stringify(value) });
   const largeConfig = { ...config, channels: Array.from({ length: 6 }, (_, i) => ({ channel: i + 1, label: 'Channel ' + (i + 1) })) };
   // The app no longer picks the first AUX itself; with nothing saved, these tests mix on AUX 1.

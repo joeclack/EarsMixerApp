@@ -16,7 +16,7 @@ test('a mixer that requires a PIN prompts once, then recognises the device until
       return body.pin === pin ? Response.json({ paired: true, token: 'a'.repeat(64) })
         : Response.json({ error: 'Incorrect PIN. Check it with the person running the mixer.' }, { status: 401 });
     }
-    return Response.json({ url, qr: 'data:image/png;base64,AAA' });
+    return Response.json({ url, qr: 'data:image/png;base64,AAA', protocol: 2 });
   }) as typeof fetch;
   const make = () => new MixerSession({ getItem: async key => data.get(key) ?? null, setItem: async (key, value) => { data.set(key, value); } },
     () => { const socket = { readyState: 1, sent: [] as any[], send(value: string) { this.sent.push(JSON.parse(value)); }, close() {},
