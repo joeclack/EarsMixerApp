@@ -5,6 +5,8 @@ name: Deploy iOS to production
 #   production channel, which TestFlight and App Store builds with that
 #   fingerprint download on their next launch.
 # - native code or config changed: build a new binary and upload it to TestFlight.
+# The app version is part of the fingerprint (fingerprint.config.js), so a
+# version bump always builds a new binary instead of updating older ones.
 
 on:
   push:
