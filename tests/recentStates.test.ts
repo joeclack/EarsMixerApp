@@ -4,13 +4,13 @@ import { MixerSession } from '../src/mixer/session';
 import type { Socket } from '../src/mixer/client';
 import { readLevelStates, stateKey } from '../src/mixer/recentStates';
 
-const config = { channels: [{ channel: 1, label: 'Kick', order: 1 }, { channel: 2, label: 'Snare', order: 2 }], aux: [{ channel: 1, label: 'Drums' }, { channel: 2, label: 'Vocals' }] };
+const config = { channels: [{ channel: 1, label: 'Kick', order: 1 }, { channel: 2, label: 'Snare', order: 2 }], mixes: [{ mix: 1, label: 'Drums' }, { mix: 2, label: 'Vocals' }] };
 function fixture(data = new Map<string, string>()) {
   const sent: any[] = [];
   const socket: Socket = { readyState: 1, onopen: null, onmessage: null, onerror: null, onclose: null, close() {}, send(raw) { sent.push(JSON.parse(raw)); } };
   const session = new MixerSession({ getItem: async key => data.get(key) || null, setItem: async (key, value) => { data.set(key, value); } }, () => socket,
-    (async (url: string) => Response.json({ url, qr: 'data:image/png;base64,AAA' })) as typeof fetch);
-  const levels = (aux: number, a: number, b: number) => [a, b].forEach((value, i) => socket.onmessage?.({ data: JSON.stringify({ address: `/Input_Channels/${i + 1}/Aux_Send/${aux}/send_level`, args: [value] }) }));
+    (async (url: string) => Response.json({ url, qr: 'data:image/png;base64,AAA', protocol: 2 })) as typeof fetch);
+  const levels = (aux: number, a: number, b: number) => [a, b].forEach((value, i) => socket.onmessage?.({ data: JSON.stringify({ send: { channel: i + 1, mix: aux, parameter: 'level', value } }) }));
   // The app no longer picks the first AUX itself; with nothing saved, these tests mix on AUX 1.
   const open = () => { socket.onopen?.(); socket.onmessage?.({ data: JSON.stringify({ config }) }); if (session.mixer.state.aux === null) session.preferences({ selectedAux: 1 }); };
   return { session, sent, socket, levels, open, data };
@@ -32,9 +32,9 @@ test('AUX states survive relaunch, compare fresh levels, restore all saved chann
     f.session.setChannelHidden(2, true);
     f.session.resolveLevelRestore(prompt, true);
     assert.equal(f.session.state.confirmation?.message, 'Saved levels loaded');
-    const writes = f.sent.filter(m => m.address && !m.address.endsWith('/?'));
-    assert.deepEqual(writes.map(m => m.args[0]), [-10, -20]);
-    assert(writes.every(m => m.address.includes('/Aux_Send/1/send_level')));
+    const writes = f.sent.filter(m => m.set);
+    assert.deepEqual(writes.map(m => m.set.value), [-10, -20]);
+    assert(writes.every(m => m.set.mix === 1 && m.set.parameter === 'level'));
     assert.deepEqual(f.session.mixer.liveLevels, { 1: -10, 2: -20 });
     f.session.disconnect(false);
     await f.session.connect('desk.local'); f.open(); f.levels(1, -1, -2);
@@ -74,7 +74,7 @@ test('comparison works in pan mode without changing pan, and stale confirmations
   try {
     await f.session.connect('desk.local'); f.open(); f.levels(1, -10, -20);
     f.session.mixer.setParameter('pan');
-    f.socket.onmessage?.({ data: JSON.stringify({ address: '/Input_Channels/1/Aux_Send/1/send_pan', args: [0.8] }) });
+    f.socket.onmessage?.({ data: JSON.stringify({ send: { channel: 1, mix: 1, parameter: 'pan', value: 0.6 } }) });
     f.levels(1, -1, -2);
     assert.equal(f.session.state.restorePrompt, null); // Mode switch alone does not prompt again.
     f.session.setLifecycle('background'); f.session.setLifecycle('active'); f.open();
@@ -83,7 +83,7 @@ test('comparison works in pan mode without changing pan, and stale confirmations
     assert(prompt);
     const before = f.sent.length;
     f.session.resolveLevelRestore(prompt, true);
-    assert(f.sent.slice(before).every(m => m.address?.endsWith('/send_level')));
+    assert(f.sent.slice(before).every(m => !m.set || m.set.parameter === 'level'));
     f.session.setLifecycle('background');
     f.session.resolveLevelRestore(prompt, true);
     assert.equal(f.session.state.restorePrompt, null);

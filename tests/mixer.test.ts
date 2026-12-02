@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { MixerClient, type Socket } from '../src/mixer/client';
-import { dbToPosition, positionToDb, readPreferences, parseConfig, emptyPreferences } from '../src/mixer/model';
+import { dbToPosition, positionToDb, readPreferences, parseConfig, parseServerConfig, emptyPreferences } from '../src/mixer/model';
 
 class FakeSocket implements Socket {
   readyState = 1; messages: any[] = [];
@@ -14,9 +14,10 @@ class FakeSocket implements Socket {
 }
 const config = {
   channels: [{ channel: 1, label: 'Voice', enabled: true }, { channel: 2, label: 'Keys', enabled: true }, { channel: 3, enabled: false }],
-  aux: [{ channel: 1, label: 'Vocal IEM' }, { channel: 2, label: 'Keys IEM' }], snapshot: 'Soundcheck',
+  mixes: [{ mix: 1, label: 'Vocal IEM' }, { mix: 2, label: 'Keys IEM' }], scene: 'Soundcheck',
 };
-const address = (channel = 1, aux = 1, parameter = 'level') => '/Input_Channels/' + channel + '/Aux_Send/' + aux + '/send_' + parameter;
+// Whether a message asks for this send's value.
+const isGet = (m: any, channel = 1, aux = 1, parameter = 'level') => m.get?.channel === channel && m.get.mix === aux && m.get.parameter === parameter;
 function setup(t: any) {
   const sockets: FakeSocket[] = [];
   const client = new MixerClient(() => { const socket = new FakeSocket(); sockets.push(socket); return socket; });
@@ -24,13 +25,17 @@ function setup(t: any) {
   client.selectAux(1);
   client.connect('http://mixer.local/');
   const socket = sockets[0]; socket.onopen?.(); socket.receive({ config });
-  const level = (value = -12, channel = 1, aux = 1, parameter = 'level') => socket.receive({ address: address(channel, aux, parameter), args: [value] });
-  const writes = () => socket.messages.filter(m => m.address && !m.address.endsWith('/?'));
+  // Pan values from the server run from -1 (left) to 1 (right).
+  const level = (value: number | boolean = -12, channel = 1, aux = 1, parameter = 'level') => socket.receive({ send: { channel, mix: aux, parameter, value } });
+  const writes = () => socket.messages.filter(m => m.set);
   t.after(() => client.disconnect());
   return { client, socket, level, writes, sockets };
 }
 test('native configuration filters disabled channels and layout validation drops audio state', () => {
-  assert.equal(parseConfig(config)?.channels.length, 2);
+  assert.equal(parseServerConfig(config)?.channels.length, 2);
+  assert.equal(parseServerConfig(config)?.snapshot, 'Soundcheck');
+  // A config in the pre-2.0 shape isn't a 2.0 server's.
+  assert.equal(parseServerConfig({ channels: config.channels, aux: [{ channel: 1, label: 'Old' }] }), null);
   assert.equal(parseConfig(null), null);
   assert.equal(readPreferences({ ...emptyPreferences(), channelOrder: [-1] }), null);
   assert.deepEqual(readPreferences({ ...emptyPreferences(), levels: [10], pan: [0] }), emptyPreferences());
@@ -44,15 +49,15 @@ test('with no AUX chosen the mixer stays on No AUX, reads nothing and tells the 
   const socket = sockets[0]; socket.onopen?.(); socket.receive({ config });
   assert.equal(client.state.status, 'connected');
   assert.equal(client.state.aux, null);
-  assert.equal(socket.messages.some(m => typeof m.address === 'string'), false);
-  assert.deepEqual(socket.messages.filter(m => 'selectedAux' in m), [{ selectedAux: null }]);
+  assert.equal(socket.messages.some(m => m.get || m.set), false);
+  assert.deepEqual(socket.messages.filter(m => 'selectedMix' in m), [{ selectedMix: null }]);
   assert.equal(client.beginDrag(1), null);
   client.selectAux(2);
   assert.equal(client.state.aux, 2);
-  assert.deepEqual(socket.messages.filter(m => 'selectedAux' in m).at(-1), { selectedAux: 2 });
+  assert.deepEqual(socket.messages.filter(m => 'selectedMix' in m).at(-1), { selectedMix: 2 });
   client.selectAux(null);
   assert.equal(client.state.aux, null);
-  assert.deepEqual(socket.messages.filter(m => 'selectedAux' in m).at(-1), { selectedAux: null });
+  assert.deepEqual(socket.messages.filter(m => 'selectedMix' in m).at(-1), { selectedMix: null });
   // A saved AUX the server no longer offers also leaves the mixer on No AUX.
   client.selectAux(9);
   assert.equal(client.state.aux, null);
@@ -86,7 +91,7 @@ test('connecting and restoring a mix sends only reads; unknown channels cannot b
   assert.equal(client.beginDrag(3), null);
   await delay(30);
   assert.equal(writes().length, 0);
-  assert.ok(socket.messages.some(m => m.address === address(2) + '/?'));
+  assert.ok(socket.messages.some(m => isGet(m, 2)));
 });
 test('handle movement is throttled and released at its final value', async t => {
   const { client, level, writes } = setup(t); level();
@@ -95,8 +100,7 @@ test('handle movement is throttled and released at its final value', async t => 
   client.drag(token, 0.5); client.drag(token, 0.7);
   assert.equal(writes().length, 0);
   client.flush(token);
-  assert.equal(writes().length, 1); assert.equal(writes()[0].address, address());
-  assert.equal(writes()[0].args[0], 2.3);
+  assert.equal(writes().length, 1); assert.deepEqual(writes()[0], { set: { channel: 1, mix: 1, parameter: 'level', value: 2.3 } });
   await delay(50); assert.equal(writes().length, 1);
 });
 for (const change of ['aux', 'parameter', 'snapshot', 'disconnect', 'navigation'] as const) {
@@ -105,7 +109,7 @@ for (const change of ['aux', 'parameter', 'snapshot', 'disconnect', 'navigation'
     const token = client.beginDrag(1)!; client.drag(token, 0.9);
     if (change === 'aux') client.selectAux(2);
     if (change === 'parameter') client.setParameter('pan');
-    if (change === 'snapshot') socket.receive({ address: '/MixReload', args: [] });
+    if (change === 'snapshot') socket.receive({ mixReload: true });
     if (change === 'disconnect') client.disconnect();
     if (change === 'navigation') client.cancelWrites();
     client.drag(token, 1); client.flush(token);
@@ -115,27 +119,28 @@ for (const change of ['aux', 'parameter', 'snapshot', 'disconnect', 'navigation'
 test('navigation cancellation leaves outstanding read queries running', async t => {
   const { client, socket } = setup(t); client.cancelWrites();
   await delay(30);
-  assert.ok(socket.messages.some(m => m.address === address(2) + '/?'));
+  assert.ok(socket.messages.some(m => isGet(m, 2)));
 });
 test('remote labels update natively and invalid values never enable a fader', t => {
   const { client, socket, level, writes } = setup(t);
   level(200); assert.equal(client.beginDrag(1), null);
-  socket.receive({ address: '/Input_Channels/1/Channel_Input/name', args: ['Lead vocal'] });
-  socket.receive({ address: '/Aux_Outputs/1/Buss_Trim/name', args: ['Singer'] });
+  socket.receive({ channelName: { channel: 1, name: 'Lead vocal' } });
+  socket.receive({ mixName: { mix: 1, name: 'Singer' } });
   assert.equal(client.state.config?.channels[0].label, 'Lead vocal');
   assert.equal(client.state.config?.aux[0].label, 'Singer');
   assert.equal(writes().length, 0);
 });
-test('pan uses desk range 0 to 1 and a disconnected client never replays changes', t => {
+test('pan positions run from 0 to 1 but are sent from -1 to 1, and a disconnected client never replays changes', t => {
   const { client, level, writes, sockets } = setup(t);
-  client.setParameter('pan'); level(0.5, 1, 1, 'pan');
+  client.setParameter('pan'); level(0, 1, 1, 'pan');
+  assert.equal(client.state.values[1], 0.5, 'the server\'s centre is the middle position');
   const token = client.beginDrag(1)!;
   client.drag(token, 0.25); client.flush(token);
-  assert.equal(writes()[0].args[0], 0.25);
+  assert.deepEqual(writes()[0], { set: { channel: 1, mix: 1, parameter: 'pan', value: -0.5 } });
   client.drag(token, 1); client.connect('http://other-mixer.local/');
   sockets[1].receive({ config });
   assert.equal(client.beginDrag(1), null);
-  assert.equal(sockets[1].messages.filter(m => m.address && !m.address.endsWith('/?')).length, 0);
+  assert.equal(sockets[1].messages.filter(m => m.set).length, 0);
 });
 
 test('optimistic dragging updates immediately and ignores delayed desk values until release', t => {
@@ -149,7 +154,7 @@ test('optimistic dragging updates immediately and ignores delayed desk values un
   assert.equal(updates, 0);
   client.flush(token);
   assert.equal(writes().length, 1);
-  assert.equal(writes()[0].args[0], 6.5);
+  assert.equal(writes()[0].set.value, 6.5);
   level(-50);
   assert.equal(client.state.values[1], 6.5);
   client.cancelDrag(token);
@@ -162,7 +167,7 @@ test('released tenths remain stable after float32 feedback while real desk adjus
   const { client, level, writes } = setup(t); level(-12);
   const token = client.beginDrag(1)!;
   client.drag(token, dbToPosition(-12.34)); client.flush(token); client.cancelDrag(token);
-  assert.equal(writes().at(-1).args[0], -12.3);
+  assert.equal(writes().at(-1).set.value, -12.3);
   level(Math.fround(-12.3));
   assert.equal(Number(client.state.values[1].toFixed(1)), -12.3);
   level(-12.4); assert.equal(client.state.values[1], -12.4);
@@ -176,14 +181,14 @@ test('set all levels off writes minus infinity for every channel in the current 
   assert.equal(client.setAllLevelsOff(1), true);
   await delay(40);
   assert.equal(writes().length, 2);
-  assert(writes().every(message => message.address.includes('/Aux_Send/1/send_level') && message.args[0] === -150));
+  assert(writes().every(message => message.set.mix === 1 && message.set.parameter === 'level' && message.set.value === -150));
   assert.equal(client.state.values[1], -150);
   assert.equal(client.state.values[2], -150);
-  client.setParameter('pan'); level(0.75, 1, 1, 'pan');
+  client.setParameter('pan'); level(0.5, 1, 1, 'pan');
   assert.equal(client.setAllLevelsOff(1), true);
   assert.equal(client.state.values[1], 0.75);
   assert.equal(writes().length, 4);
-  assert(writes().every(message => message.address.endsWith('/send_level') && message.args[0] === -150));
+  assert(writes().every(message => message.set.parameter === 'level' && message.set.value === -150));
   assert.equal(client.setAllLevelsOff(2), false);
   assert.equal(writes().length, 4);
 });
@@ -191,22 +196,22 @@ test('set all levels off writes minus infinity for every channel in the current 
 test('AUX presence accepts only current peers, updates names and clears on switches and disconnect', t => {
   const { client, socket, writes } = setup(t);
   const peers = () => client.state.peers;
-  socket.receive({ presence: { aux: 2, peers: [{ id: '2', nickname: 'Wrong AUX' }] } });
+  socket.receive({ presence: { mix: 2, peers: [{ id: '2', nickname: 'Wrong AUX' }] } });
   assert.deepEqual(peers(), []);
-  socket.receive({ presence: { aux: 1, peers: [{ id: '2', nickname: '  Drummer  ' }, { id: '3', nickname: null },
+  socket.receive({ presence: { mix: 1, peers: [{ id: '2', nickname: '  Drummer  ' }, { id: '3', nickname: null },
     { id: '2', nickname: 'Duplicate' }, { id: 'bad', nickname: 'Bad ID' }, { id: '4', nickname: {} }] } });
   assert.deepEqual(peers(), [{ id: '2', nickname: 'Drummer' }, { id: '3', nickname: null }]);
-  socket.receive({ presence: { aux: 1, peers: [{ id: '2', nickname: 'Joe' }] } });
+  socket.receive({ presence: { mix: 1, peers: [{ id: '2', nickname: 'Joe' }] } });
   assert.equal(peers()[0].nickname, 'Joe');
   client.selectAux(2);
   assert.deepEqual(peers(), []);
-  socket.receive({ presence: { aux: 1, peers: [{ id: '2', nickname: 'Late old message' }] } });
+  socket.receive({ presence: { mix: 1, peers: [{ id: '2', nickname: 'Late old message' }] } });
   assert.deepEqual(peers(), []);
-  socket.receive({ presence: { aux: 2, peers: [{ id: '3', nickname: 'Singer' }] } });
+  socket.receive({ presence: { mix: 2, peers: [{ id: '3', nickname: 'Singer' }] } });
   assert.equal(peers()[0].nickname, 'Singer');
-  socket.receive({ presence: { aux: 2, peers: [] } });
+  socket.receive({ presence: { mix: 2, peers: [] } });
   assert.deepEqual(peers(), []);
-  socket.receive({ presence: { aux: 2, peers: [{ id: '3', nickname: 'Singer' }] } });
+  socket.receive({ presence: { mix: 2, peers: [{ id: '3', nickname: 'Singer' }] } });
   client.disconnect(true);
   assert.deepEqual(peers(), []);
   assert.equal(writes().length, 0);
@@ -230,7 +235,7 @@ test('desk position bursts reach only the moving channel immediately without pub
   assert.equal(pageUpdates, 0); assert.equal(otherChannelUpdates, 0);
   level(0, 1); // Identical repeated packets do not notify the handle again.
   assert.equal(positions.length, 120);
-  socket.receive({ address: '/Aux_Outputs/1/Buss_Trim/name', args: ['Drums'] });
+  socket.receive({ mixName: { mix: 1, name: 'Drums' } });
   assert.equal(pageUpdates, 1); assert.equal(client.controlsSnapshot().config?.aux[0].label, 'Drums');
   unsubscribeChannel(); level(-10, 1);
   assert.equal(positions.length, 120);
@@ -250,7 +255,7 @@ test('AUX and mode switches publish empty fresh values atomically rather than va
   observed.length = 0;
   client.setParameter('pan');
   assert.deepEqual(observed, []);
-  level(0.7, 1, 2, 'pan');
+  level(0.4, 1, 2, 'pan'); // Pan 0.4 is the 0.7 position.
   assert.deepEqual(observed, [0.7]);
   unsubscribe();
 });

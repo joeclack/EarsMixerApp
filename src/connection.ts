@@ -1,6 +1,7 @@
 // name is the server name the admin set, as the mixer reported it on the last connection.
 export type SavedMixer = { url: string; lastConnected: number; name?: string };
-export type MixerInfo = { url: string; name: string };
+// protocol is the server's connection protocol version; 0 for servers from before 2.0.
+export type MixerInfo = { url: string; name: string; protocol: number };
 
 export function readMixerName(value: unknown): string {
   return typeof value === 'string' && value.trim() && value.length <= 128 ? value.trim() : '';
@@ -70,13 +71,13 @@ export async function probeMixerInfo(input: string, { fetchImpl = fetch, timeout
   try {
     const response = await fetchImpl(url + 'api/connection', { signal: controller.signal, headers: { Accept: 'application/json' } });
     if (!response.ok) throw new Error('The mixer returned an error. Check that EarsMixer is running.');
-    let data: { url?: unknown; qr?: unknown; name?: unknown };
+    let data: { url?: unknown; qr?: unknown; name?: unknown; protocol?: unknown };
     try { data = await response.json(); } catch { throw new Error('That address did not return an EarsMixer connection.'); }
     if (!data || typeof data.url !== 'string' || typeof data.qr !== 'string' || !data.qr.startsWith('data:image/')) {
       throw new Error('That address does not appear to be an EarsMixer server.');
     }
     // Keep the reachable address supplied by the musician; advertised DNS may differ.
-    return { url, name: readMixerName(data.name) };
+    return { url, name: readMixerName(data.name), protocol: Number.isInteger(data.protocol) ? data.protocol as number : 0 };
   } catch (error) {
     if (signal?.aborted) throw new Error('Connection cancelled.');
     if (controller.signal.aborted) throw new Error('The mixer did not respond. Check the address and that you are on the same Wi‑Fi network.');

@@ -10,7 +10,7 @@ test('server templates replace local layout, persist and never recall audio leve
   const config = { ...emptyPreferences(), selectedAux: 2, channelOrder: [2, 1], favouritesByAux: { '2': { channels: [2], enabled: true } }, levels: [10], pan: 0.9 };
   const socket: Socket = { readyState: 1, onopen: null, onclose: null, onerror: null, onmessage: null, close() {}, send: raw => messages.push(JSON.parse(raw)) };
   const session = new MixerSession({ getItem: async key => saved.get(key) || null, setItem: async (key, value) => { saved.set(key, value); } }, () => socket,
-    (async (url: string) => Response.json(url.endsWith('/api/connection') ? { url, qr: 'data:image/png;base64,AAA' } : url.endsWith('/api/templates') ? { templates: [{ id, name: 'Drums' }] } : { id, name: 'Drums', config })) as typeof fetch);
+    (async (url: string) => Response.json(url.endsWith('/api/connection') ? { url, qr: 'data:image/png;base64,AAA', protocol: 2 } : url.endsWith('/api/templates') ? { templates: [{ id, name: 'Drums' }] } : { id, name: 'Drums', config })) as typeof fetch);
   try {
     await session.connect('mixer.local');
     socket.onopen?.();
@@ -23,7 +23,7 @@ test('server templates replace local layout, persist and never recall audio leve
     assert.equal(session.state.selectedTemplate?.name, 'Drums');
     session.preferences({ channelOrder: [1, 2] });
     assert(!('levels' in session.state.preferences));
-    assert(messages.every(message => !message.address || message.address.endsWith('/?')));
+    assert(messages.every(message => !message.set));
     session.disconnect();
     await session.connect('mixer.local');
     assert.equal(session.state.selectedTemplate?.name, 'Drums');
@@ -49,7 +49,7 @@ test('removing a template goes back to the normal layout and keeps the mix', asy
   const config = { ...emptyPreferences(), channelOrder: [2, 1], hidden: [2], globalGroups: [{ id: 1, name: 'Pair', members: [1, 2] }] };
   const socket: Socket = { readyState: 1, onopen: null, onclose: null, onerror: null, onmessage: null, close() {}, send() {} };
   const session = new MixerSession({ getItem: async key => saved.get(key) || null, setItem: async (key, value) => { saved.set(key, value); } }, () => socket,
-    (async (url: string) => Response.json(url.endsWith('/api/connection') ? { url, qr: 'data:image/png;base64,AAA' } : { id, name: 'Pair', config })) as typeof fetch);
+    (async (url: string) => Response.json(url.endsWith('/api/connection') ? { url, qr: 'data:image/png;base64,AAA', protocol: 2 } : { id, name: 'Pair', config })) as typeof fetch);
   try {
     await session.connect('mixer.local');
     session.preferences({ selectedAux: 2 });

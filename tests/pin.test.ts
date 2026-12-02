@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { MixerSession } from '../src/mixer/session';
 import type { Socket } from '../src/mixer/client';
 
-const config = JSON.stringify({ config: { channels: [{ channel: 1, label: 'Kick' }], aux: [{ channel: 1, label: 'Drums IEM' }], snapshot: '' } });
+const config = JSON.stringify({ config: { channels: [{ channel: 1, label: 'Kick' }], mixes: [{ mix: 1, label: 'Drums IEM' }], scene: '' } });
 
 test('a mixer that requires a PIN prompts once, then recognises the device until access is revoked', async () => {
   const data = new Map<string, string>();
@@ -16,7 +16,7 @@ test('a mixer that requires a PIN prompts once, then recognises the device until
       return body.pin === pin ? Response.json({ paired: true, token: 'a'.repeat(64) })
         : Response.json({ error: 'Incorrect PIN. Check it with the person running the mixer.' }, { status: 401 });
     }
-    return Response.json({ url, qr: 'data:image/png;base64,AAA' });
+    return Response.json({ url, qr: 'data:image/png;base64,AAA', protocol: 2 });
   }) as typeof fetch;
   const make = () => new MixerSession({ getItem: async key => data.get(key) ?? null, setItem: async (key, value) => { data.set(key, value); } },
     () => { const socket = { readyState: 1, sent: [] as any[], send(value: string) { this.sent.push(JSON.parse(value)); }, close() {},

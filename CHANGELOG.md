@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.0
+
+- The app works with any desk the EarsMixer server supports, not only DiGiCo: Behringer X32, X Air and WING, Midas M32 and MR, Allen & Heath SQ, and Yamaha TF, DM3, CL and QL. DiGiCo is tested on hardware; the others are in beta. It uses the EarsMixer 2.0 connection protocol and needs an EarsMixer 2.0 server.
+- Connecting to an EarsMixer server older than 2.0 now says the server needs updating, instead of waiting on the mixer.
+
 ## 1.0.0 — First App Store release
 
 - Android no longer plays the system click sound when you tap the app's buttons, tabs, menus and rows.

@@ -8,7 +8,7 @@ test('nickname, appearance and per-server layouts automatically persist without 
   const requests: string[] = [];
   const make = () => new MixerSession({ getItem: async key => data.get(key) || null, setItem: async (key, value) => { data.set(key, value); } },
     () => ({ readyState: 1, send() {}, close() {}, onopen: null, onclose: null, onmessage: null, onerror: null }) as Socket,
-    (async (url: string) => { requests.push(url); return Response.json({ url, qr: 'data:image/png;base64,AAA' }); }) as typeof fetch);
+    (async (url: string) => { requests.push(url); return Response.json({ url, qr: 'data:image/png;base64,AAA', protocol: 2 }); }) as typeof fetch);
   const first = make(); await first.hydrate();
   assert.equal(first.state.setupComplete, false);
   await first.completeSetup();
@@ -43,12 +43,12 @@ test('app switcher retains connection; background and relaunch retain channels w
   const sent: any[] = [];
   const make = () => new MixerSession({ getItem: async key => data.get(key) || null, setItem: async (key, value) => { data.set(key, value); } },
     () => { const socket: Socket = { readyState: 1, send: raw => sent.push(JSON.parse(raw)), close() {}, onopen: null, onclose: null, onmessage: null, onerror: null }; sockets.push(socket); return socket; },
-    (async (url: string) => Response.json({ url, qr: 'data:image/png;base64,AAA' })) as typeof fetch);
+    (async (url: string) => Response.json({ url, qr: 'data:image/png;base64,AAA', protocol: 2 })) as typeof fetch);
   const session = make(); await session.connect('mixer.local');
   sockets[0].onopen?.();
-  sockets[0].onmessage?.({ data: JSON.stringify({ config: { channels: [{ channel: 1, label: 'Kick', order: 1 }], aux: [{ channel: 2, label: 'Drums', colour: '#007AFF', stereo: false }], snapshot: 'Live' } }) });
+  sockets[0].onmessage?.({ data: JSON.stringify({ config: { channels: [{ channel: 1, label: 'Kick', order: 1 }], mixes: [{ mix: 2, label: 'Drums', colour: '#007AFF', stereo: false }], snapshot: 'Live' } }) });
   session.preferences({ selectedAux: 2 });
-  sockets[0].onmessage?.({ data: JSON.stringify({ address: '/Input_Channels/1/Aux_Send/2/send_level', args: [-10] }) });
+  sockets[0].onmessage?.({ data: JSON.stringify({ send: { channel: 1, mix: 2, parameter: 'level', value: -10 } }) });
   session.setLifecycle('inactive');
   assert.equal(session.mixer.state.status, 'connected');
   assert.equal(sockets.length, 1);
@@ -73,12 +73,12 @@ test('app switcher retains connection; background and relaunch retain channels w
   assert.equal(restored.mixer.displayValue(1), -10);
   const socket = sockets.at(-1)!;
   socket.onopen?.();
-  socket.onmessage?.({ data: JSON.stringify({ config: { channels: [{ channel: 1, label: 'Kick', order: 1 }], aux: [{ channel: 2, label: 'Drums', colour: '#007AFF', stereo: false }], snapshot: 'Live' } }) });
+  socket.onmessage?.({ data: JSON.stringify({ config: { channels: [{ channel: 1, label: 'Kick', order: 1 }], mixes: [{ mix: 2, label: 'Drums', colour: '#007AFF', stereo: false }], snapshot: 'Live' } }) });
   assert.equal(restored.mixer.beginDrag(1), null);
-  socket.onmessage?.({ data: JSON.stringify({ address: '/Input_Channels/1/Aux_Send/2/send_level', args: [-5] }) });
+  socket.onmessage?.({ data: JSON.stringify({ send: { channel: 1, mix: 2, parameter: 'level', value: -5 } }) });
   assert.equal(restored.mixer.displayValue(1), -5);
   assert(restored.mixer.beginDrag(1));
-  assert(sent.every(message => !message.address || message.address.endsWith('/?')));
+  assert(sent.every(message => !message.set));
   restored.disconnect();
 });
 
@@ -88,13 +88,13 @@ test('device reset removes local profiles and caches without writing desk levels
   const socket: Socket = { readyState: 1, send: raw => sent.push(JSON.parse(raw)), close() {}, onopen: null, onclose: null, onmessage: null, onerror: null };
   const session = new MixerSession({ getItem: async key => data.get(key) || null, setItem: async (key, value) => { data.set(key, value); },
     getAllKeys: async () => [...data.keys()], multiRemove: async keys => { keys.forEach(key => data.delete(key)); } }, () => socket,
-    (async (url: string) => Response.json({ url, qr: 'data:image/png;base64,AAA' })) as typeof fetch);
+    (async (url: string) => Response.json({ url, qr: 'data:image/png;base64,AAA', protocol: 2 })) as typeof fetch);
   await session.completeSetup();
   session.setSettings({ nickname: 'Joe', appearance: 'dark' });
   await session.connect('mixer.local'); socket.onopen?.();
-  socket.onmessage?.({ data: JSON.stringify({ config: { channels: [{ channel: 1, label: 'Kick', order: 1 }], aux: [{ channel: 2, label: 'Drums' }] } }) });
+  socket.onmessage?.({ data: JSON.stringify({ config: { channels: [{ channel: 1, label: 'Kick', order: 1 }], mixes: [{ mix: 2, label: 'Drums' }] } }) });
   session.preferences({ selectedAux: 2 });
-  socket.onmessage?.({ data: JSON.stringify({ address: '/Input_Channels/1/Aux_Send/2/send_level', args: [-10] }) });
+  socket.onmessage?.({ data: JSON.stringify({ send: { channel: 1, mix: 2, parameter: 'level', value: -10 } }) });
   session.preferences({ compact: true, channelOrder: [1], favouritesByAux: { '2': { channels: [1], enabled: true } } });
   const drag = session.mixer.beginDrag(1)!;
   session.mixer.drag(drag, 0.8);
@@ -105,5 +105,13 @@ test('device reset removes local profiles and caches without writing desk levels
   assert.equal(session.state.server, null);
   assert.deepEqual(session.state.preferences.favouritesByAux, {});
   assert.equal(session.state.lastServer, null);
-  assert(sent.every(message => !message.address || message.address.endsWith('/?')));
+  assert(sent.every(message => !message.set));
+});
+
+test('a server from before 2.0 is refused with a message to update it', async () => {
+  const data = new Map<string, string>();
+  const session = new MixerSession({ getItem: async key => data.get(key) || null, setItem: async (key, value) => { data.set(key, value); } },
+    () => { throw Error('An old server must not be connected to'); },
+    (async (url: string) => Response.json({ url, qr: 'data:image/png;base64,AAA' })) as typeof fetch);
+  await assert.rejects(session.connect('old.local'), /update the EarsMixer server to version 2\.0/);
 });

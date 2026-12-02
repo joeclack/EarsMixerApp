@@ -86,6 +86,15 @@ export function parseConfig(value: unknown): MixerConfig | null {
     snapshot: typeof value.snapshot === 'string' ? value.snapshot : '',
   };
 }
+/**
+ * Read the config a 2.0 server sends. It lists mixes as `mixes: [{ mix, ... }]`
+ * and the current scene as `scene`; the app keeps them as `aux` and `snapshot`,
+ * the names its saved settings use.
+ */
+export function parseServerConfig(value: unknown): MixerConfig | null {
+  if (!record(value) || !Array.isArray(value.mixes)) return null;
+  return parseConfig({ ...value, aux: value.mixes.map((m: any) => record(m) ? { ...m, channel: m.mix } : m), snapshot: value.scene });
+}
 // Mark linked pairs from the server's `links`. Each channel joins one link at
 // most, and both channels must be in the mix.
 function linkChannels(channels: Channel[], links: unknown): Channel[] {

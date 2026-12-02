@@ -11,7 +11,7 @@ class FakeSocket implements Socket {
   close() { this.readyState = 3; }
   receive(value: unknown) { this.onmessage?.({ data: JSON.stringify(value) }); }
 }
-const config = { channels: [{ channel: 1, label: 'Kick', enabled: true }], aux: [{ channel: 1, label: 'Drums IEM' }, { channel: 2, label: 'Keys IEM' }] };
+const config = { channels: [{ channel: 1, label: 'Kick', enabled: true }], mixes: [{ mix: 1, label: 'Drums IEM' }, { mix: 2, label: 'Keys IEM' }] };
 
 function setup() {
   const sockets: FakeSocket[] = [], warnings: MixInUse[] = [];
@@ -29,18 +29,18 @@ test('arriving on a mix someone is on warns once, and again only after leaving a
   const { client, warnings, open } = setup();
   client.selectAux(1);
   const socket = open();
-  socket.receive({ presence: { aux: 1, peers: [{ id: '7', nickname: 'Sam' }] } });
+  socket.receive({ presence: { mix: 1, peers: [{ id: '7', nickname: 'Sam' }] } });
   assert.deepEqual(warnings, [{ aux: 1, kind: 'peers', names: ['Sam'] }]);
   // Later presence on the same visit doesn't repeat it.
-  socket.receive({ presence: { aux: 1, peers: [{ id: '7', nickname: 'Sam' }, { id: '8', nickname: null }] } });
+  socket.receive({ presence: { mix: 1, peers: [{ id: '7', nickname: 'Sam' }, { id: '8', nickname: null }] } });
   assert.equal(warnings.length, 1);
   // Coming back from the background reconnects without warning again.
   client.disconnect(true); const resumed = open(true);
-  resumed.receive({ presence: { aux: 1, peers: [{ id: '7', nickname: 'Sam' }] } });
+  resumed.receive({ presence: { mix: 1, peers: [{ id: '7', nickname: 'Sam' }] } });
   assert.equal(warnings.length, 1);
   // Leaving the mix and returning is a new arrival.
-  client.selectAux(2); resumed.receive({ presence: { aux: 2, peers: [] } });
-  client.selectAux(1); resumed.receive({ presence: { aux: 1, peers: [{ id: '7', nickname: 'Sam' }] } });
+  client.selectAux(2); resumed.receive({ presence: { mix: 2, peers: [] } });
+  client.selectAux(1); resumed.receive({ presence: { mix: 1, peers: [{ id: '7', nickname: 'Sam' }] } });
   assert.equal(warnings.length, 2);
   client.disconnect();
 });
@@ -49,15 +49,15 @@ test('a recent change by someone else warns; your own, old or missing changes do
   const { client, warnings, open } = setup();
   client.selectAux(1);
   const socket = open();
-  socket.receive({ presence: { aux: 1, peers: [], lastChange: { nickname: 'Joe', minutesAgo: 25, self: true } } });
+  socket.receive({ presence: { mix: 1, peers: [], lastChange: { nickname: 'Joe', minutesAgo: 25, self: true } } });
   assert.equal(warnings.length, 0);
-  client.selectAux(2); socket.receive({ presence: { aux: 2, peers: [], lastChange: { nickname: 'Sam', minutesAgo: 120, self: false } } });
+  client.selectAux(2); socket.receive({ presence: { mix: 2, peers: [], lastChange: { nickname: 'Sam', minutesAgo: 120, self: false } } });
   assert.equal(warnings.length, 0);
-  client.selectAux(1); socket.receive({ presence: { aux: 1, peers: [], lastChange: { nickname: 'Sam', minutesAgo: 25, self: false } } });
+  client.selectAux(1); socket.receive({ presence: { mix: 1, peers: [], lastChange: { nickname: 'Sam', minutesAgo: 25, self: false } } });
   assert.deepEqual(warnings, [{ aux: 1, kind: 'recent', name: 'Sam', minutesAgo: 25 }]);
   // A fresh connection to the mixer is a new arrival on the saved mix.
   client.disconnect(); client.selectAux(1);
-  open().receive({ presence: { aux: 1, peers: [] } });
+  open().receive({ presence: { mix: 1, peers: [] } });
   assert.equal(warnings.length, 1);
   client.disconnect();
 });

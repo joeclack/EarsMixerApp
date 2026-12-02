@@ -52,7 +52,8 @@ test('recent mixers are capped, deduplicated and survive corrupted storage', () 
 
 test('the server name is read, saved with the mixer and kept when a server stops reporting it', async () => {
   const reply = (body: object): typeof fetch => async () => Response.json({ url: 'http://x/', qr: 'data:image/png;base64,test', ...body });
-  assert.deepEqual(await probeMixerInfo('10.0.0.5', { fetchImpl: reply({ name: '  Stage Left ' }) }), { url: 'http://10.0.0.5/', name: 'Stage Left' });
+  assert.deepEqual(await probeMixerInfo('10.0.0.5', { fetchImpl: reply({ name: '  Stage Left ', protocol: 2 }) }), { url: 'http://10.0.0.5/', name: 'Stage Left', protocol: 2 });
+  assert.equal((await probeMixerInfo('10.0.0.5', { fetchImpl: reply({}) })).protocol, 0, 'servers from before 2.0 report no protocol');
   assert.equal((await probeMixerInfo('10.0.0.5', { fetchImpl: reply({}) })).name, '');
   assert.equal((await probeMixerInfo('10.0.0.5', { fetchImpl: reply({ name: 42 }) })).name, '');
   const named = rememberMixer([], '10.0.0.5', 1, 'Stage Left');
